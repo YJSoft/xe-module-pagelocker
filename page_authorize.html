@@ -4,7 +4,7 @@
 </div>
 
 {@
-	$isTypePassword = $pagelockerConfig->page_auth_expire_time > 0 && ($pagelockerConfig->page_unlock_point < 1 || $pagelockerConfig->page_lock_type != 'point');
+	$isTypePassword = $pagelockerConfig->page_lock_type != 'point';
 	$isTypePoint = $pagelockerConfig->page_lock_type == 'point';
 }
 

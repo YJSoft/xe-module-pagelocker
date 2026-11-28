@@ -1,5 +1,5 @@
 <?php
-class pagelockerAdminModel extends papgelocker
+class pagelockerAdminModel extends pagelocker
 {
 	
 }

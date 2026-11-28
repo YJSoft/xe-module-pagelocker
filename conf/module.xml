@@ -5,7 +5,7 @@
 	<actions>
 		<!-- Pagelocker 설정 -->
 		<action name="dispPagelockerAdminSetting" type="view" />
-		<!-- 메뉴 관리 -->>
+		<!-- 메뉴 관리 -->
 		<action name="dispPagelockerAdminPageAuthorizeLog" type="view" admin_index="true" />
 
 		<!-- Pagelocker 설정 저장 -->

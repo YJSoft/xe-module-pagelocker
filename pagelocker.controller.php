@@ -23,150 +23,102 @@ class pagelockerController extends pagelocker
 	 */
 	public function procPagelockerPageAuthorize()
 	{
-		// 페이지 비밀번호
-		$page_password = Context::get('page_password');
-		
-		$oPagelockerModel = getModel('pagelocker');
-		$config = $oPagelockerModel->getPagelockerPartConfig($this->module_info->module_srl);
-
-		// 문서 번호
-		$document_srl = Context::get('document_srl');
-
-		if($config->use_each_document_lock === 'Y')
+		if (empty($this->module_info->module_srl))
 		{
-			$oDocument = getModel('document')->getDocument($document_srl);
+			return $this->makeObject(-1, 'msg_invalid_request');
+		}
+		$module_srl = $this->module_info->module_srl;
+		$config = getModel('pagelocker')->getPagelockerPartConfig($module_srl);
+		if ($config->enabled !== 'Y')
+		{
+			return $this->makeObject(-1, 'msg_invalid_request');
 		}
 
-		// 비밀번호 잠금이면서 비밀번호를 입력하지 않은 경우
-		if(!$page_password && $config->page_lock_type == 'password')
+		$session_key = 'XE_PAGE_AUTHORIZED';
+		$id = $module_srl;
+		$password = $config->page_password;
+		if ($config->use_each_document_lock === 'Y')
 		{
-			return $this->makeObject(-1, '페이지 비밀번호를 입력해주세요.');
-		}
-
-		if(!is_array($_SESSION['XE_PAGE_AUTHORIZED']))
-		{
-			$_SESSION['XE_PAGE_AUTHORIZED'] = array();
-		}
-
-		if(!is_array($_SESSION['XE_PAGE_AUTHORIZED_TIME']))
-		{
-			$_SESSION['XE_PAGE_AUTHORIZED_TIME'] = array();
-		}
-
-		if(!is_array($_SESSION['XE_DOCUMENT_AUTHORIZED']))
-		{
-			$_SESSION['XE_DOCUMENT_AUTHORIZED'] = array();
-		}
-
-		if(!is_array($_SESSION['XE_DOCUMENT_AUTHORIZED_TIME']))
-		{
-			$_SESSION['XE_DOCUMENT_AUTHORIZED_TIME'] = array();
-		}
-
-		$bIsCorrectPassword = ($config->use_each_document_lock != 'Y' && $config->page_password === $page_password) || ($oDocument && $oDocument->getExtraEidValue('lock_password') === $page_password);
-
-		// 비밀번호 잠금이면서 비밀번호가 틀린 경우
-		if(!$bIsCorrectPassword && $config->page_lock_type == 'password')
-		{
-			if($config->use_each_document_lock == 'Y')
+			$document = getModel('document')->getDocument((int) Context::get('document_srl'));
+			if (!$document->isExists() || $document->get('module_srl') != $module_srl)
 			{
-				$_SESSION['XE_DOCUMENT_AUTHORIZED'][$document_srl] = false;
+				return $this->makeObject(-1, 'msg_invalid_request');
 			}
-			else
-			{
-				$_SESSION['XE_PAGE_AUTHORIZED'][$this->module_info->module_srl] = false;
-			}
+			$id = $document->get('document_srl');
+			$session_key = 'XE_DOCUMENT_AUTHORIZED';
+			$password = $document->getExtraEidValue('lock_password');
+		}
 
-			return $this->makeObject(-1, '비밀번호가 맞지 않습니다.');
+		$duration = $this->getExpirySeconds($config);
+		$return_url = Context::get('success_return_url');
+		if ($this->hasAuthorization($session_key, $id, $duration))
+		{
+			$this->setRedirectUrl($return_url);
+			return;
 		}
 
 		$logged_info = Context::get('logged_info');
-
-		// 페이지 잠금 해제 방식이 포인트 차감이면서 로그인을 하지 않았을 때
-		if($config->page_lock_type == 'point' && !$logged_info)
+		$member_srl = isset($logged_info->member_srl) ? $logged_info->member_srl : 0;
+		$cost = 0;
+		if ($config->page_lock_type === 'point')
 		{
-			return $this->makeObject(-1, 'msg_unlock_login_required');
+			if (!$member_srl)
+			{
+				return $this->makeObject(-1, 'msg_unlock_login_required');
+			}
+			$cost = max(0, (int) $config->page_unlock_point);
+			$balance = $cost ? (int) getModel('point')->getPoint($member_srl, true) : 0;
+			if ($balance < $cost)
+			{
+				return $this->makeObject(-1, 'msg_not_enough_to_point_for_unlock');
+			}
 		}
-
-		$expireTime = $config->page_auth_expire_time;
-
-		switch($config->page_auth_expire_time_unit)
+		else
 		{
-			case 'MINUTES':
-				$expireTime *= 60;
-				break;
-			case 'HOURS':
-				$expireTime *= 60 * 60;
-				break;
-			case 'DAYS':
-				$expireTime *= 60 * 60 * 24;
-				break;
-			case 'MONTHS':
-				$expireTime *= 60 * 60 * 24 * 30;
-				break;
-		}
-
-		$usePointUnlock = $config->page_unlock_point > 0 && $config->page_lock_type == 'point';
-
-		$bIsPageAuthorized = (!$_SESSION['XE_PAGE_AUTHORIZED_TIME'][$this->module_info->module_srl] || time() <= $_SESSION['XE_PAGE_AUTHORIZED_TIME'][$this->module_info->module_srl] + $expireTime);
-		$bIsDocumentAuthorized = (!$_SESSION['XE_DOCUMENT_AUTHORIZED_TIME'][$document_srl] || time() <= $_SESSION['XE_DOCUMENT_AUTHORIZED_TIME'][$document_srl] + $expireTime);
-
-		if($config->page_auth_expire_time > 0 && ($bIsPageAuthorized || $bIsDocumentAuthorized))
-		{
-			if($usePointUnlock)
+			$input = Context::get('page_password');
+			if (!is_string($input) || $input === '')
 			{
-				$args = new stdClass;
-				$args->module_srl = $this->module_info->module_srl;
-				$args->member_srl = $logged_info->member_srl;
-				$output = executeQuery('pagelocker.getPageAuthorizeLogByMemberSrl', $args);
+				return $this->makeObject(-1, '페이지 비밀번호를 입력해주세요.');
 			}
-
-			if($bIsPageAuthorized)
+			if ($password !== $input)
 			{
-				$args = new stdClass;
-				$args->module_srl = $this->module_info->module_srl;
-				$args->member_srl = $logged_info->member_srl;
-				$args->ipaddress = $_SERVER['REMOTE_ADDR'];
-				$args->time = $expireTime;
-				$args->point = (int) $config->page_unlock_point;
-				$args->date = date('Ymd');
-				$output = executeQuery('pagelocker.insertPageAuthorizeLog', $args);
-				if(!$output->toBool())
-				{
-					return $output;
-				}
-			}
-
-			$config->page_unlock_point = (int) $config->page_unlock_point;
-
-			// 포인트로 잠금 해제를 할 경우
-			if($usePointUnlock)
-			{
-				// pointController 객체 생성
-				$oPointController = getController('point');
-				// 포인트 차감
-				$oPointController->setPoint($logged_info->member_srl, $config->page_unlock_point, 'subtract');
-			}
-
-			if($bIsPageAuthorized)
-			{
-				// 세션에 인증 여부 저장
-				$_SESSION['XE_PAGE_AUTHORIZED'][$this->module_info->module_srl] = true;
-				// 세션에 인증 시간 저장
-				$_SESSION['XE_PAGE_AUTHORIZED_TIME'][$this->module_info->module_srl] = time();
-			}
-
-			if($bIsDocumentAuthorized)
-			{
-				// 세션에 인증 여부 저장
-				$_SESSION['XE_DOCUMENT_AUTHORIZED'][$document_srl] = true;
-				// 세션에 인증 시간 저장
-				$_SESSION['XE_DOCUMENT_AUTHORIZED_TIME'][$document_srl] = time();
+				return $this->makeObject(-1, '비밀번호가 맞지 않습니다.');
 			}
 		}
 
-		$returnUrl = Context::get('success_return_url');
-		$this->setRedirectUrl($returnUrl);
+		$args = new stdClass;
+		$args->module_srl = $module_srl;
+		$args->member_srl = $member_srl;
+		$args->time = $duration;
+		$args->point = $cost;
+		$args->date = date('YmdHis');
+
+		$db = DB::getInstance();
+		$db->begin();
+		$output = executeQuery('pagelocker.insertPageAuthorizeLog', $args);
+		if ($output->toBool() && $cost)
+		{
+			$debit = getController('point')->setPoint($member_srl, $cost, 'minus');
+			if (is_object($debit))
+			{
+				$output = $debit;
+			}
+			// Older XE1 releases return null even when setPoint() succeeds.
+			elseif ((int) getModel('point')->getPoint($member_srl, true) !== $balance - $cost)
+			{
+				$output = $this->makeObject(-1, 'msg_not_enough_to_point_for_unlock');
+			}
+		}
+		if (!$output->toBool())
+		{
+			$db->rollback();
+			return $output;
+		}
+		$db->commit();
+
+		$_SESSION[$session_key][$id] = true;
+		$_SESSION[$session_key . '_TIME'][$id] = time();
+		$this->setRedirectUrl($return_url);
 	}
 
 	/**
@@ -175,55 +127,20 @@ class pagelockerController extends pagelocker
 	public function triggerAfterModuleProc(&$oModule)
 	{
 		// view 이외에서는 동작하지 않도록 한다
-		if(!in_array($oModule->module_info->module_type, array('view', 'mobile')))
+		$info = $oModule->module_info;
+		if (empty($info->module_srl) || !isset($info->module_type) || !in_array($info->module_type, array('view', 'mobile'))
+			|| Context::get('act') === 'dispMemberLoginForm')
 		{
 			return $this->makeObject();
 		}
 
-		// pagelocker 모듈의 model 객체 생성
-		$oPagelockerModel = getModel('pagelocker');
-
-		// 잠금 설정을 가져옵니다
-		$pagelockerConfig = $oPagelockerModel->getPagelockerPartConfig($oModule->module_info->module_srl);
-
-		// 잠금 설정을 하지 않았다면
-		if($pagelockerConfig->enabled !== 'Y')
+		$config = getModel('pagelocker')->getPagelockerPartConfig($info->module_srl);
+		if (!getView('pagelocker')->_isAuthorized($info, $config))
 		{
-			return $this->makeObject();
+			$oModule->setTemplatePath($this->module_path . 'tpl');
+			$oModule->setTemplateFile('page_authorize');
+			Context::set('pagelockerConfig', $config);
 		}
-
-		// 인증이 완료되었는지 확인
-		$isAuthorized = getView('pagelocker')->_isAuthorized();
-		if($isAuthorized === true)
-		{
-
-		}
-		else
-		{
-			$oDocument = Context::get('oDocument');
-
-			// 게시물별 잠금을 사용중인지 확인
-			$bUseEachDocumentLock = ($pagelockerConfig->use_each_document_lock && $pagelockerConfig->use_each_document_lock == 'Y');
-			// 게시물 읽기 화면인지 확인
-			$bIsBoardReadPage = $oModule->module_info->module == 'board' && $oDocument && $oDocument->isExists() && $oDocument->getExtraEidValue('lock_password');
-
-			if(Context::get('act') !== 'dispMemberLoginForm')
-			{
-				if($bUseEachDocumentLock && $bIsBoardReadPage && !$_SESSION['XE_DOCUMENT_AUTHORIZED'][$oDocument->get('document_srl')])
-				{
-					$oModule->setTemplatePath($this->module_path . 'tpl');
-					$oModule->setTemplateFile('page_authorize');
-					Context::set('pagelockerConfig', $pagelockerConfig);
-				}
-				elseif(!$bUseEachDocumentLock && !$_SESSION['XE_PAGE_AUTHORIZED'][$oModule->module_info->module_srl])
-				{
-					$oModule->setTemplatePath($this->module_path . 'tpl');
-					$oModule->setTemplateFile('page_authorize');
-					Context::set('pagelockerConfig', $pagelockerConfig);
-				}
-			}
-		}	
-
 		return $this->makeObject();
 	}
 
@@ -235,7 +152,7 @@ class pagelockerController extends pagelocker
 		$module_info = Context::get('module_info');
 		$act = Context::get('act');
 
-		if($act === 'dispPageAdminPageAdditionSetup')
+		if($act === 'dispPageAdminPageAdditionSetup' && !empty($module_info->module_srl))
 		{
 			$oPagelockerModel = getModel('pagelocker');
 			$pagelockerConfig = $oPagelockerModel->getPagelockerPartConfig($module_info->module_srl);
@@ -245,7 +162,10 @@ class pagelockerController extends pagelocker
 			$tpl = $oTemplate->compile($this->module_path . 'tpl', 'addition_setup');
 
 			$setup_content = Context::get('setup_content');
-			$output = str_replace($setup_content, $setup_content . $tpl, $output);
+			if (is_string($setup_content) && $setup_content !== '')
+			{
+				$output = str_replace($setup_content, $setup_content . $tpl, $output);
+			}
 		}
 
 		return $this->makeObject();
@@ -264,7 +184,7 @@ class pagelockerController extends pagelocker
 
 		if(!$current_module_srl && !$current_module_srls)
 		{
-			$current_module_srl = $current_module_info->module_srl;
+			$current_module_srl = isset($current_module_info->module_srl) ? $current_module_info->module_srl : 0;
 			if(!$current_module_srl) return $this->makeObject();
 		}
 
@@ -272,7 +192,7 @@ class pagelockerController extends pagelocker
 		$oMemberModel = getModel('member');
 
 		// 생성된 그룹을 가져옵니다
-		$group_list = $oMemberModel->getGroups($current_module_info->site_srl);
+		$group_list = $oMemberModel->getGroups(isset($current_module_info->site_srl) ? $current_module_info->site_srl : 0);
 		Context::set('group_list', $group_list);
 
 		$oPagelockerModel = getModel('pagelocker');

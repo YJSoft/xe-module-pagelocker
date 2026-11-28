@@ -8,8 +8,6 @@
 class pagelocker extends ModuleObject
 {
 	private $triggers = array(
-		// before_module_proc 시점의 trigger
-		array('moduleObject.proc', 'pagelocker', 'controller', 'triggerBeforeModuleProc','before'),
 		// after_module_proc 시점의 trigger
 		array('moduleObject.proc', 'pagelocker', 'controller', 'triggerAfterModuleProc','after'),
 		// before_display_content 시점의 trigger
@@ -23,7 +21,7 @@ class pagelocker extends ModuleObject
 	 **/
 	public function moduleInstall()
 	{
-		return $this->makeObject();
+		return $this->moduleUpdate();
 	}
 
 	/**
@@ -43,7 +41,7 @@ class pagelocker extends ModuleObject
 			}
 		}
 
-		return false;
+		return (bool) $oModuleModel->getTrigger('moduleObject.proc', 'pagelocker', 'controller', 'triggerBeforeModuleProc', 'before');
 	}
 
 	/**
@@ -55,6 +53,11 @@ class pagelocker extends ModuleObject
 		$oModuleModel = getModel('module');
 		// moduleController 객체 생성
 		$oModuleController = getController('module');
+
+		if ($oModuleModel->getTrigger('moduleObject.proc', 'pagelocker', 'controller', 'triggerBeforeModuleProc', 'before'))
+		{
+			$oModuleController->deleteTrigger('moduleObject.proc', 'pagelocker', 'controller', 'triggerBeforeModuleProc', 'before');
+		}
 
 		// 트리거 등록
 		foreach($this->triggers as $no => $trigger)
@@ -88,6 +91,22 @@ class pagelocker extends ModuleObject
 	 **/
 	public function recompileCache()
 	{
+	}
+
+	protected function getExpirySeconds($config)
+	{
+		$units = array('MINUTES' => 60, 'HOURS' => 3600, 'DAYS' => 86400, 'MONTHS' => 2592000);
+		$unit = is_string($config->page_auth_expire_time_unit) && isset($units[$config->page_auth_expire_time_unit]) ? $units[$config->page_auth_expire_time_unit] : 1;
+		return max(0, (int) $config->page_auth_expire_time) * $unit;
+	}
+
+	protected function hasAuthorization($session_key, $id, $duration)
+	{
+		if (empty($_SESSION[$session_key][$id]) || !isset($_SESSION[$session_key . '_TIME'][$id]))
+		{
+			return false;
+		}
+		return !$duration || time() < (int) $_SESSION[$session_key . '_TIME'][$id] + $duration;
 	}
 
     public function makeObject($code = 0, $msg = 'success')

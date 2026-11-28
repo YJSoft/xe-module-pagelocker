@@ -32,8 +32,8 @@
 			<label for="page_lock_type" class="x_control-label">{$lang->page_lock_type}</label>
 			<div class="x_controls">
 				<select name="page_lock_type" id="page_lock_type">
-					<option value="password">비밀번호</option>
-					<option value="point">포인트 차감</option>
+					<option value="password" selected|cond="$pagelockerConfig->page_lock_type === 'password'">비밀번호</option>
+					<option value="point" selected|cond="$pagelockerConfig->page_lock_type === 'point'">포인트 차감</option>
 				</select>
 			</div>
 		</div>
@@ -42,7 +42,7 @@
 			<div class="x_controls">
 				<input type="number" name="page_auth_expire_time" value="{$pagelockerConfig->page_auth_expire_time}"> 
 				<select name="page_auth_expire_time_unit">
-					<option value="MINUTES" selected|cond="$pagelockerConfig->page_auth_expire_time_unit === 'MINTUES'">{$lang->page_auth_expire_time_units['MINUTES']}</option>
+					<option value="MINUTES" selected|cond="$pagelockerConfig->page_auth_expire_time_unit === 'MINUTES'">{$lang->page_auth_expire_time_units['MINUTES']}</option>
 					<option value="HOURS" selected|cond="$pagelockerConfig->page_auth_expire_time_unit === 'HOURS'">{$lang->page_auth_expire_time_units['HOURS']}</option>
 					<option value="DAYS" selected|cond="$pagelockerConfig->page_auth_expire_time_unit === 'DAYS'">{$lang->page_auth_expire_time_units['DAYS']}</option>
 					<option value="MONTHS" selected|cond="$pagelockerConfig->page_auth_expire_time_unit === 'MONTHS'">{$lang->page_auth_expire_time_units['MONTHS']}</option>
